@@ -1,12 +1,19 @@
 name: xeus-kernel
 channels:
-  - https://repo.prefix.dev/emscripten-forge-dev
+  - https://prefix.dev/emscripten-forge-4x
   - https://repo.prefix.dev/conda-forge
 dependencies:
   - xeus-python
   - xeus-cpp
+  - pyarrow =23.0.0
+  - arrow-cpp =23.0.0
+  # must match the Emscripten toolchain that links libarrow_polyglott.so
+  - emscripten-abi =4.0.9
   - xeus-lua
-  - xeus-r
+  # exact R stack matching Arrow 23 (r-arrow build encodes R 4.5.2 ABI)
+  - r-arrow =23.0.0=h072c4ef_1
+  - xeus-r =0.11.0=r452_h35157d8_0
+  - r-base =4.5.2=h6cbd16e_3
   - xeus-octave
   - xeus-shakespearelang
   - xeus-sqlite

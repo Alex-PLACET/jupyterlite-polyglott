@@ -1,0 +1,48 @@
+name: Stage Arrow WASM runtime
+description: >-
+  Create the Emscripten webassembly prefix, build libarrow_polyglott.so and
+  stage it (with the Arrow C++ headers and a version manifest) into
+  jupyterlite_polyglott/_wasm so that wheels and sdists are self-contained.
+  Also exports POLYGLOTT_WASM_PREFIX and puts em++/pkg-config on PATH for later
+  steps, which is what the pyproject `before-build-python` hook needs.
+
+inputs:
+  prefix-dir:
+    description: Where to create the webassembly prefix; defaults to $RUNNER_TEMP/wasm-prefix.
+    required: false
+
+outputs:
+  prefix:
+    description: The webassembly prefix that was created.
+    value: ${{ steps.stage.outputs.prefix }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the Emscripten build environment
+      uses: mamba-org/setup-micromamba@v1
+      with:
+        micromamba-version: '1.5.8-0'
+        environment-file: .github/build-environment.yml
+        cache-environment: true
+
+    - name: Build and stage the Arrow runtime
+      id: stage
+      shell: bash -l {0}
+      run: |
+        set -eux
+        PREFIX="${{ inputs.prefix-dir }}"
+        PREFIX="${PREFIX:-$RUNNER_TEMP/wasm-prefix}"
+        $MAMBA_EXE create \
+          -p "$PREFIX" \
+          -c https://prefix.dev/emscripten-forge-4x \
+          -c conda-forge \
+          -f .github/wasm-environment.yml \
+          --yes \
+          --platform=emscripten-wasm32
+        # refuses a prefix whose arrow-cpp/emscripten-abi versions differ from
+        # POLYGLOTT_ARROW_VERSION / POLYGLOTT_EMSCRIPTEN_VERSION
+        python scripts/stage-arrow-assets.py --prefix "$PREFIX" --build
+        echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+        echo "POLYGLOTT_WASM_PREFIX=$PREFIX" >> "$GITHUB_ENV"
+        echo "$CONDA_PREFIX/bin" >> "$GITHUB_PATH"

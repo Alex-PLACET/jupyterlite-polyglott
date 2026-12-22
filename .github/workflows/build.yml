@@ -11,8 +11,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Build the Arrow WASM runtime once, so that every package built in this run
+  # carries the exact artifacts that the site build below was tested with.
+  arrow_assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and stage the Arrow runtime
+        uses: ./.github/actions/stage-arrow-assets
+        with:
+          prefix-dir: ${{ runner.temp }}/wasm-prefix
+
+      - name: Upload the staged runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: arrow-wasm-assets
+          path: jupyterlite_polyglott/_wasm
+          if-no-files-found: error
+
   build:
     runs-on: ubuntu-latest
+    needs: arrow_assets
 
     steps:
     - name: Checkout
@@ -30,6 +51,17 @@ jobs:
         jlpm
         jlpm run lint:check
 
+    - uses: actions/download-artifact@v4
+      with:
+        name: arrow-wasm-assets
+        path: jupyterlite_polyglott/_wasm
+
+    - name: Check the Arrow mounts
+      run: |
+        set -eux
+        python -m pip install pytest "jupyterlite-core>=0.7" "jupyterlite-xeus>=4.3"
+        python -m pytest test/test_add_on.py -q
+
     - name: Build the extension
       run: |
         set -eux
@@ -37,22 +69,11 @@ jobs:
         jlpm run build
         python -m pip install . -v
 
-        echo "looking at this dir"
-        ls -al
-
-        echo "looking at the dir jupyterlite_polyglott"
-        ls -al jupyterlite_polyglott
-
-
-        echo "looking at the dir jupyterlite_polyglott/labextension"
-        ls -al jupyterlite_polyglott/labextension
-
-
         jupyter labextension list
         jupyter labextension list 2>&1 | grep -ie "@derthorsten/jupyterlite-polyglott.*OK"
 
-        # TODO: add JupyterLite browser check
-        # python -m jupyterlab.browser_check
+        jlpm build:lib
+        node --test test/arrow_python.test.mjs test/arrow_r.test.mjs test/arrow_kernel.test.cjs
 
     - name: Package the extension
       run: |
@@ -60,6 +81,8 @@ jobs:
 
         pip install build
         python -m build
+        # fails when an archive does not carry the Arrow runtime
+        python scripts/stage-arrow-assets.py --verify dist/jupyterlite_polyglott-*
         pip uninstall -y "jupyterlite_polyglott" jupyterlab
 
     - name: Upload extension packages
@@ -71,7 +94,7 @@ jobs:
 
   build_lite:
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, arrow_assets]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -107,17 +130,66 @@ jobs:
       - name: Build the JupyterLite site
         shell: bash -l {0}
         run: |
+          set -eux
           cp README.md content
           WASM_PREFIX_DIR=$HOME/wasm-prefix
-          jupyter lite build --contents content --output-dir dist --XeusAddon.prefix $WASM_PREFIX_DIR 
+          # no --XeusAddon.mounts: the package provides the Arrow runtime itself
+          jupyter lite build --contents content --output-dir dist \
+            --XeusAddon.prefix "$WASM_PREFIX_DIR"
+
+          # the runtime must reach the built site as mounts of the xeus env
+          PACKAGES="dist/xeus/$(basename "$WASM_PREFIX_DIR")/kernel_packages"
+          python -c "import json,sys; print(json.load(open(sys.argv[1]))['mounts'])" \
+            "$PACKAGES/empack_env_meta.json"
+          tar tzf "$PACKAGES/mount_0.tar.gz" | grep -q libarrow_polyglott.so
+          tar tzf "$PACKAGES/mount_1.tar.gz" | grep -q include/arrow/api.h
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
 
-  deploy_lite:
+      - name: Upload the built site for browser tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: lite-site
+          path: dist
+          if-no-files-found: error
+
+  test_browser:
     needs: build_lite
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install browser test dependencies
+        run: python -m pip install pytest playwright
+
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lite-site
+          path: dist
+
+      - name: Run JupyterLite browser tests
+        run: python -m pytest test/browser --site-dir dist --shard "${{ matrix.shard }}/2" -q
+
+  deploy_lite:
+    needs: [build_lite, test_browser]
     if: github.ref == 'refs/heads/main'
     permissions:
       pages: write
@@ -153,14 +225,14 @@ jobs:
         sudo rm -rf $(which node)
         sudo rm -rf $(which node)
 
-        pip install "jupyterlab>=4.0.0,<5" jupyterlite_polyglott*.whl
+        pip install "jupyterlab>=4.0.0,<5" "jupyterlite-core>=0.7" jupyterlite_polyglott*.whl
 
 
         jupyter labextension list
         jupyter labextension list 2>&1 | grep -ie "@derthorsten/jupyterlite-polyglott.*OK"
 
-        # TODO: add JupyterLite browser check
-        # python -m jupyterlab.browser_check --no-browser-test
+        # the Arrow runtime is importable without the emscripten toolchain
+        python -c "import jupyterlite_polyglott.add_on as a; print(a.assets_root())"
 
 
   check_links:

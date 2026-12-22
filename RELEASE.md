@@ -33,10 +33,19 @@ You could also clean up the local git repository:
 git clean -dfX
 ```
 
+The package ships the Arrow C++ WebAssembly runtime, so build and stage it first
+with the Emscripten environment from `.github/build-environment.yml` and a wasm
+prefix from `.github/wasm-environment.yml`:
+
+```bash
+python scripts/stage-arrow-assets.py --prefix "$WASM_PREFIX_DIR" --build
+```
+
 To create a Python source package (`.tar.gz`) and the binary package (`.whl`) in the `dist/` directory, do:
 
 ```bash
 python -m build
+python scripts/stage-arrow-assets.py --verify dist/jupyterlite_polyglott-*
 ```
 
 > `python setup.py sdist bdist_wheel` is deprecated and will not work for this package.

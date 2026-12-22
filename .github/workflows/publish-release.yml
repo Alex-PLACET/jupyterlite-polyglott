@@ -29,6 +29,18 @@ jobs:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
 
+      # needed by the local composite action below (the releaser does its own
+      # checkout of the release branch)
+      - uses: actions/checkout@v4
+
+      # The released sdist/wheel must carry the Arrow runtime. The releaser runs
+      # the pyproject `before-build-python` hook, which builds it here with the
+      # pinned environments rather than downloading an artifact.
+      - name: Stage the Arrow runtime
+        uses: ./.github/actions/stage-arrow-assets
+        with:
+          prefix-dir: ${{ runner.temp }}/wasm-prefix
+
       - name: Populate Release
         id: populate-release
         uses: jupyter-server/jupyter_releaser/.github/actions/populate-release@v2

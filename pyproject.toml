@@ -23,8 +23,12 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
+    "jupyterlite-core>=0.7",
 ]
 dynamic = ["version", "description", "authors", "urls", "keywords"]
+
+[project.entry-points."jupyterlite.addon.v0"]
+jupyterlite-polyglott = "jupyterlite_polyglott.add_on:PolyglottArrowAddon"
 
 [tool.hatch.version]
 source = "nodejs"
@@ -33,8 +37,22 @@ source = "nodejs"
 fields = ["description", "authors", "urls", "keywords"]
 
 [tool.hatch.build.targets.sdist]
-artifacts = ["jupyterlite_polyglott/labextension"]
+artifacts = [
+    "jupyterlite_polyglott/labextension",
+    "jupyterlite_polyglott/_wasm",
+]
 exclude = [".github", "binder"]
+
+[tool.hatch.build.targets.sdist.hooks.custom]
+path = "scripts/hatch_build.py"
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "scripts/hatch_build.py"
+
+# the Arrow WASM runtime staged by scripts/stage-arrow-assets.py; listed as a
+# build artifact so that git-ignored assets still reach wheels and sdists
+[tool.hatch.build]
+artifacts = ["jupyterlite_polyglott/_wasm"]
 
 [tool.hatch.build.targets.wheel.shared-data]
 "jupyterlite_polyglott/labextension" = "share/jupyter/labextensions/@derthorsten/jupyterlite-polyglott"

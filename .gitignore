@@ -130,3 +130,6 @@ _output/
 
 deploy/
 wasm-kernels/
+
+# Staged Arrow WebAssembly runtime (scripts/stage-arrow-assets.py)
+jupyterlite_polyglott/_wasm/
